@@ -1,0 +1,61 @@
+# Pastoral CRM + Ollama
+# Usage:
+#   docker compose up --build
+#   docker exec -it pastoral-ollama ollama pull llama3.2   # or qwen3:8b
+#   Open http://localhost:8000
+#
+# Optional — pull models automatically (one-shot helper; first run can take a while):
+#   docker compose --profile pull-models up --build
+
+services:
+  ollama:
+    image: ollama/ollama
+    container_name: pastoral-ollama
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama-data:/root/.ollama
+    networks:
+      - pastoral-net
+
+  # Runs the `ollama` CLI against the API on `ollama:11434` (not in the Node image).
+  ollama-pull:
+    profiles:
+      - pull-models
+    image: ollama/ollama
+    container_name: pastoral-ollama-pull
+    depends_on:
+      - ollama
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+    entrypoint: ["/bin/sh", "-c"]
+    command: >
+      set -e;
+      echo "Waiting for Ollama server to accept API (20s)...";
+      sleep 20;
+      ollama pull llama3.2;
+      ollama pull qwen3:8b;
+      echo "Model pulls finished.";
+    networks:
+      - pastoral-net
+    restart: "no"
+
+  app:
+    build: .
+    container_name: pastoral-crm
+    ports:
+      - "8000:8000"
+    environment:
+      - OLLAMA_ORIGIN=http://ollama:11434
+      - OLLAMA_MODEL=llama3.2:latest
+    depends_on:
+      - ollama
+    networks:
+      - pastoral-net
+
+volumes:
+  ollama-data:
+
+networks:
+  pastoral-net:
+    driver: bridge
