@@ -51,7 +51,7 @@ export function StatsRow() {
   ]
 
   return (
-    <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+    <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4" aria-label="Outreach summary statistics">
       {items.map(({ label, value, icon: Icon, tint }) => (
         <div
           key={label}
@@ -63,19 +63,19 @@ export function StatsRow() {
         >
           <div className="flex items-start justify-between gap-3">
             <div>
-              <p className="text-xs font-medium uppercase tracking-wider text-white/45">
+              <p className="text-xs font-medium uppercase tracking-wider text-fg-dim">
                 {label}
               </p>
               <p className="font-display mt-1 text-3xl font-semibold tabular-nums text-white">
                 {value}
               </p>
             </div>
-            <div className="rounded-xl bg-white/10 p-2.5 text-[#c9a227]">
+            <div className="rounded-xl bg-white/10 p-2.5 text-[#c9a227]" aria-hidden>
               <Icon className="size-5" strokeWidth={1.75} />
             </div>
           </div>
         </div>
       ))}
-    </div>
+    </section>
   )
 }

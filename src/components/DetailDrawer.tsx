@@ -9,8 +9,10 @@ import {
   Users,
   X,
 } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { useCallback, useMemo, useRef, useState } from 'react'
 import { useContacts } from '../context/ContactsContext'
+import { useEscapeToClose } from '../hooks/useEscapeToClose'
+import { useFocusOnOpen } from '../hooks/useFocusOnOpen'
 import { noteSignals } from '../lib/insights'
 import { cn } from '../lib/utils'
 
@@ -42,10 +44,18 @@ export function DetailDrawer() {
     [contacts, selectedId],
   )
 
+  const drawerOpen = Boolean(selectedId && contact)
+  const closeDrawer = useCallback(() => setSelectedId(null), [setSelectedId])
+  const drawerCloseRef = useRef<HTMLButtonElement>(null)
+
+  useEscapeToClose(drawerOpen, closeDrawer)
+  useFocusOnOpen(drawerOpen, drawerCloseRef)
+
   if (!contact) return null
 
   const c = contact
   const signals = noteSignals(c.notes)
+  const titleId = `drawer-title-${c.id}`
 
   function patch(key: (typeof fields)[number]['key'], value: string) {
     updateContact(c.id, { [key]: value })
@@ -53,13 +63,15 @@ export function DetailDrawer() {
 
   return (
     <>
-      <button
-        type="button"
-        aria-label="Close panel"
+      <div
+        role="presentation"
         className="fixed inset-0 z-40 bg-black/50 backdrop-blur-[2px] lg:bg-black/40"
-        onClick={() => setSelectedId(null)}
+        onClick={closeDrawer}
       />
       <aside
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
         className={cn(
           'fixed right-0 top-0 z-50 flex h-full w-full max-w-lg flex-col border-l border-white/10',
           'glass-strong shadow-2xl',
@@ -70,7 +82,10 @@ export function DetailDrawer() {
             <p className="text-xs font-medium uppercase tracking-wider text-[#c9a227]/90">
               Pastoral record
             </p>
-            <h2 className="font-display mt-1 truncate text-2xl font-semibold text-white">
+            <h2
+              id={titleId}
+              className="font-display mt-1 truncate text-2xl font-semibold text-white"
+            >
               {c.name || 'Unnamed'}
             </h2>
             <div className="mt-3 flex flex-wrap gap-2">
@@ -81,10 +96,13 @@ export function DetailDrawer() {
                   'inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold ring-1 transition',
                   c.starred
                     ? 'bg-[#c9a227]/20 text-[#f5e6a8] ring-[#c9a227]/40'
-                    : 'bg-white/5 text-white/50 ring-white/15 hover:text-white/80',
+                    : 'bg-white/5 text-fg-dim ring-white/15 hover:text-white/80',
                 )}
               >
-                <Heart className={cn('size-3.5', c.starred && 'fill-current')} />
+                <Heart
+                  className={cn('size-3.5', c.starred && 'fill-current')}
+                  aria-hidden
+                />
                 {c.starred ? 'Starred' : 'Star'}
               </button>
               {c.phone.trim() && (
@@ -95,82 +113,94 @@ export function DetailDrawer() {
                   }}
                   className="inline-flex items-center gap-1.5 rounded-full bg-white/8 px-3 py-1 text-xs font-medium text-white/75 ring-1 ring-white/15 transition hover:bg-white/12"
                 >
-                  <ClipboardCopy className="size-3.5" />
+                  <ClipboardCopy className="size-3.5" aria-hidden />
                   Copy phone
                 </button>
               )}
             </div>
           </div>
           <button
+            ref={drawerCloseRef}
             type="button"
-            onClick={() => setSelectedId(null)}
-            className="rounded-lg p-2 text-white/45 transition hover:bg-white/10 hover:text-white"
-            aria-label="Close"
+            onClick={closeDrawer}
+            className="rounded-lg p-2 text-fg-dim transition hover:bg-white/10 hover:text-white"
+            aria-label="Close contact details"
           >
-            <X className="size-5" />
+            <X className="size-5" aria-hidden />
           </button>
         </header>
 
         <div className="scroll-thin flex-1 overflow-y-auto p-5">
           {signals.length > 0 && (
-            <section className="mb-6 rounded-xl border border-amber-500/20 bg-amber-500/5 p-4">
+            <section
+              className="mb-6 rounded-xl border border-amber-500/20 bg-amber-500/5 p-4"
+              aria-label="Keywords detected in notes"
+            >
               <p className="text-xs font-semibold uppercase tracking-wide text-amber-200/80">
                 Auto-detected from notes
               </p>
-              <div className="mt-2 flex flex-wrap gap-1.5">
+              <ul className="mt-2 flex flex-wrap gap-1.5">
                 {signals.map((s) => (
-                  <span
-                    key={s}
-                    className="rounded-md bg-black/30 px-2 py-0.5 text-xs capitalize text-amber-100/90"
-                  >
-                    {s}
-                  </span>
+                  <li key={s}>
+                    <span className="rounded-md bg-black/30 px-2 py-0.5 text-xs capitalize text-amber-100/90">
+                      {s}
+                    </span>
+                  </li>
                 ))}
-              </div>
+              </ul>
             </section>
           )}
 
-          <section className="space-y-4">
-            {fields.map(({ key, label, rows }) => (
-              <label key={key} className="block">
-                <span className="mb-1.5 flex items-center gap-2 text-xs font-medium uppercase tracking-wide text-white/40">
-                  {iconFor(key)}
-                  {label}
-                </span>
-                {rows ? (
-                  <textarea
-                    value={String(c[key] ?? '')}
-                    onChange={(e) => patch(key, e.target.value)}
-                    rows={rows}
-                    className={cn(
-                      'w-full resize-y rounded-xl border border-white/12 bg-black/35 px-3 py-2.5',
-                      'text-sm text-white placeholder:text-white/25',
-                      'outline-none focus:border-[#c9a227]/45 focus:ring-2 focus:ring-[#c9a227]/25',
-                    )}
-                  />
-                ) : (
-                  <input
-                    type="text"
-                    value={String(c[key] ?? '')}
-                    onChange={(e) => patch(key, e.target.value)}
-                    className={cn(
-                      'w-full rounded-xl border border-white/12 bg-black/35 px-3 py-2.5',
-                      'text-sm text-white',
-                      'outline-none focus:border-[#c9a227]/45 focus:ring-2 focus:ring-[#c9a227]/25',
-                    )}
-                  />
-                )}
-              </label>
-            ))}
+          <section className="space-y-4" aria-label="Contact fields">
+            {fields.map(({ key, label, rows }) => {
+              const fieldId = `drawer-field-${key}-${c.id}`
+              return (
+                <div key={key} className="block">
+                  <label
+                    htmlFor={fieldId}
+                    className="mb-1.5 flex items-center gap-2 text-xs font-medium uppercase tracking-wide text-fg-subtle"
+                  >
+                    {iconFor(key)}
+                    {label}
+                  </label>
+                  {rows ? (
+                    <textarea
+                      id={fieldId}
+                      value={String(c[key] ?? '')}
+                      onChange={(e) => patch(key, e.target.value)}
+                      rows={rows}
+                      className={cn(
+                        'w-full resize-y rounded-xl border border-white/12 bg-black/35 px-3 py-2.5',
+                        'text-sm text-white placeholder:text-fg-subtle',
+                        'outline-none focus:border-[#c9a227]/45 focus:ring-2 focus:ring-[#c9a227]/25',
+                      )}
+                    />
+                  ) : (
+                    <input
+                      id={fieldId}
+                      type="text"
+                      value={String(c[key] ?? '')}
+                      onChange={(e) => patch(key, e.target.value)}
+                      className={cn(
+                        'w-full rounded-xl border border-white/12 bg-black/35 px-3 py-2.5',
+                        'text-sm text-white',
+                        'outline-none focus:border-[#c9a227]/45 focus:ring-2 focus:ring-[#c9a227]/25',
+                      )}
+                    />
+                  )}
+                </div>
+              )
+            })}
           </section>
 
           <TagsEditor
             key={c.id}
+            contactId={c.id}
             initialTags={c.tags}
             onCommit={(tags) => updateContact(c.id, { tags })}
           />
 
-          <p className="mt-6 text-[11px] text-white/30">
+          <p className="mt-6 text-xs text-fg-dim">
             Changes save automatically to this browser. Export CSV for backups or Excel.
           </p>
         </div>
@@ -189,7 +219,7 @@ export function DetailDrawer() {
             }}
             className="flex w-full items-center justify-center gap-2 rounded-xl border border-red-500/30 bg-red-500/10 py-3 text-sm font-medium text-red-200 transition hover:bg-red-500/20"
           >
-            <Trash2 className="size-4" />
+            <Trash2 className="size-4" aria-hidden />
             Delete record
           </button>
         </footer>
@@ -199,57 +229,59 @@ export function DetailDrawer() {
 }
 
 function TagsEditor({
+  contactId,
   initialTags,
   onCommit,
 }: {
+  contactId: string
   initialTags: string[]
   onCommit: (tags: string[]) => void
 }) {
   const [draft, setDraft] = useState(() => initialTags.join(', '))
+  const tagsId = `drawer-tags-${contactId}`
   return (
-    <section className="mt-6">
-      <label className="block">
-        <span className="mb-1.5 block text-xs font-medium uppercase tracking-wide text-white/40">
-          Tags (comma-separated)
-        </span>
-        <input
-          type="text"
-          value={draft}
-          onChange={(e) => setDraft(e.target.value)}
-          onBlur={() => {
-            const tags = draft
-              .split(/[,;]/)
-              .map((s) => s.trim())
-              .filter(Boolean)
-            onCommit(tags)
-          }}
-          placeholder="e.g. widowed, senior chapel, follow-up"
-          className={cn(
-            'w-full rounded-xl border border-white/12 bg-black/35 px-3 py-2.5',
-            'text-sm text-white placeholder:text-white/25',
-            'outline-none focus:border-[#c9a227]/45 focus:ring-2 focus:ring-[#c9a227]/25',
-          )}
-        />
+    <section className="mt-6" aria-label="Tags">
+      <label htmlFor={tagsId} className="mb-1.5 block text-xs font-medium uppercase tracking-wide text-fg-subtle">
+        Tags (comma-separated)
       </label>
+      <input
+        id={tagsId}
+        type="text"
+        value={draft}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={() => {
+          const tags = draft
+            .split(/[,;]/)
+            .map((s) => s.trim())
+            .filter(Boolean)
+          onCommit(tags)
+        }}
+        placeholder="e.g. widowed, senior chapel, follow-up"
+        className={cn(
+          'w-full rounded-xl border border-white/12 bg-black/35 px-3 py-2.5',
+          'text-sm text-white placeholder:text-fg-subtle',
+          'outline-none focus:border-[#c9a227]/45 focus:ring-2 focus:ring-[#c9a227]/25',
+        )}
+      />
     </section>
   )
 }
 
 function iconFor(key: string) {
-  const cls = 'size-3.5 text-[#c9a227]/70'
+  const cls = 'size-3.5 shrink-0 text-[#c9a227]/70'
   switch (key) {
     case 'name':
-      return <User className={cls} />
+      return <User className={cls} aria-hidden />
     case 'spouseChild':
-      return <Users className={cls} />
+      return <Users className={cls} aria-hidden />
     case 'address':
-      return <MapPin className={cls} />
+      return <MapPin className={cls} aria-hidden />
     case 'nextCallVisit':
     case 'lastContact':
     case 'lastUpdateEntered':
-      return <Calendar className={cls} />
+      return <Calendar className={cls} aria-hidden />
     case 'notes':
-      return <StickyNote className={cls} />
+      return <StickyNote className={cls} aria-hidden />
     default:
       return null
   }

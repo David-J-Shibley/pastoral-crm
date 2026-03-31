@@ -18,7 +18,7 @@ export function ContactGrid() {
     return (
       <div className="glass-strong rounded-2xl px-6 py-20 text-center">
         <p className="font-display text-lg text-white">No outreach list yet</p>
-        <p className="mx-auto mt-2 max-w-md text-sm text-white/50">
+        <p className="mx-auto mt-2 max-w-md text-sm text-fg-muted">
           Import a CSV or load the sample from the toolbar to see cards here.
         </p>
       </div>
@@ -27,7 +27,7 @@ export function ContactGrid() {
 
   if (filteredContacts.length === 0) {
     return (
-      <p className="rounded-2xl border border-white/10 bg-black/20 py-16 text-center text-sm text-white/45">
+      <p className="rounded-2xl border border-white/10 bg-black/20 py-16 text-center text-sm text-fg-muted">
         No rows match your filters.
       </p>
     )
@@ -41,10 +41,25 @@ export function ContactGrid() {
         return (
           <article
             key={c.id}
+            tabIndex={0}
+            aria-label={[
+              c.name || 'Contact',
+              detailOpen ? 'details open' : 'press Enter or Space to open details',
+              forAssistant ? 'checked for assistant' : '',
+            ]
+              .filter(Boolean)
+              .join(', ')}
             onClick={() => setSelectedId(c.id)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault()
+                setSelectedId(c.id)
+              }
+            }}
             className={cn(
               'glass cursor-pointer rounded-2xl p-5 transition',
               'hover:border-[#c9a227]/25 hover:bg-white/[0.06]',
+              'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#c9a227]/50',
               detailOpen && 'border-[#c9a227]/40 bg-[#c9a227]/10 ring-1 ring-[#c9a227]/30',
               forAssistant && 'ring-1 ring-sky-500/35',
             )}
@@ -66,7 +81,7 @@ export function ContactGrid() {
                     {c.name || 'Unnamed'}
                   </h3>
                   {c.spouseChild.trim() && (
-                    <p className="mt-0.5 truncate text-sm text-white/45">{c.spouseChild}</p>
+                    <p className="mt-0.5 truncate text-sm text-fg-muted">{c.spouseChild}</p>
                   )}
                 </div>
               </label>
@@ -78,36 +93,40 @@ export function ContactGrid() {
                 }}
                 className={cn(
                   'shrink-0 rounded-lg p-2 transition',
-                  c.starred ? 'text-[#c9a227]' : 'text-white/25 hover:text-white/50',
+                  c.starred ? 'text-[#c9a227]' : 'text-fg-subtle hover:text-fg-dim',
                 )}
                 aria-label="Star"
               >
-                <Star className={cn('size-5', c.starred && 'fill-current')} strokeWidth={1.75} />
+                <Star
+                className={cn('size-5', c.starred && 'fill-current')}
+                strokeWidth={1.75}
+                aria-hidden
+              />
               </button>
             </div>
             <PriorityBadge level={contactPriority(c)} />
             <div className="mt-4 space-y-2 text-sm text-white/60">
               {c.phone.trim() && (
                 <p className="flex items-center gap-2">
-                  <Phone className="size-3.5 shrink-0 text-[#c9a227]/80" />
+                  <Phone className="size-3.5 shrink-0 text-[#c9a227]/80" aria-hidden />
                   <span className="truncate">{c.phone}</span>
                 </p>
               )}
               {c.address.trim() && (
                 <p className="flex items-start gap-2">
-                  <MapPin className="mt-0.5 size-3.5 shrink-0 text-[#c9a227]/80" />
+                  <MapPin className="mt-0.5 size-3.5 shrink-0 text-[#c9a227]/80" aria-hidden />
                   <span className="line-clamp-2">{c.address}</span>
                 </p>
               )}
               {c.outreachBy.trim() && (
                 <p>
-                  <span className="text-white/35">Outreach:</span>{' '}
+                  <span className="text-fg-subtle">Outreach:</span>{' '}
                   <span className="text-white/75">{c.outreachBy}</span>
                 </p>
               )}
               {c.nextCallVisit.trim() && (
                 <p className="rounded-lg bg-black/30 px-2 py-1.5 text-xs text-[#c4d4c9]">
-                  <span className="text-white/35">Next:</span> {c.nextCallVisit}
+                  <span className="text-fg-subtle">Next:</span> {c.nextCallVisit}
                 </p>
               )}
             </div>
@@ -123,7 +142,7 @@ function PriorityBadge({ level }: { level: 'high' | 'medium' | 'low' }) {
   const map = {
     high: 'text-amber-200 ring-amber-400/35 bg-amber-500/15',
     medium: 'text-white/80 ring-white/15 bg-white/8',
-    low: 'text-white/40 ring-white/10 bg-white/5',
+    low: 'text-fg-subtle ring-white/10 bg-white/5',
   }
   return (
     <span
@@ -146,7 +165,7 @@ function SignalChips({ notes, tags }: { notes: string; tags: string[] }) {
       {merged.map((t) => (
         <span
           key={t}
-          className="rounded-md bg-black/35 px-2 py-0.5 text-[11px] capitalize text-white/55"
+          className="rounded-md bg-black/35 px-2 py-0.5 text-[11px] capitalize text-fg-dim"
         >
           {t}
         </span>

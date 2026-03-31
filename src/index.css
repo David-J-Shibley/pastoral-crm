@@ -10,6 +10,13 @@
   --color-gold-dim: #a68419;
   --color-cream: #f4f0e6;
   --color-slate-custom: #8a9a8e;
+  /*
+    Foreground steps tuned for ~WCAG AA 4.5:1+ on #0f1419 and glass (~#141c18).
+    Use instead of text-white/30–45 for real copy.
+  */
+  --color-fg-muted: #c6cec8;
+  --color-fg-dim: #aeb8b2;
+  --color-fg-subtle: #9aa59e;
 }
 
 html {
@@ -59,4 +66,51 @@ body {
 .scroll-thin::-webkit-scrollbar-thumb {
   background: rgba(255, 255, 255, 0.12);
   border-radius: 4px;
+}
+
+/* Keyboard focus: visible ring when not using a mouse (WCAG 2.4.7) */
+:focus-visible {
+  outline: 2px solid #c9a227;
+  outline-offset: 2px;
+}
+
+button:focus-visible,
+a:focus-visible,
+[role='button']:focus-visible {
+  outline-offset: 3px;
+}
+
+/* Skip link: first tab stop on the page */
+.skip-link {
+  position: absolute;
+  left: -9999px;
+  top: 0;
+  z-index: 100;
+  padding: 0.75rem 1.25rem;
+  border-radius: 0.5rem;
+  background: #1a3d32;
+  color: #f4f0e6;
+  font-size: 0.875rem;
+  font-weight: 600;
+  text-decoration: none;
+  box-shadow: 0 4px 24px rgba(0, 0, 0, 0.4);
+}
+.skip-link:focus {
+  left: 1rem;
+  top: 1rem;
+  outline: 2px solid #c9a227;
+  outline-offset: 2px;
+}
+
+/* Visually hidden, available to screen readers */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border-width: 0;
 }

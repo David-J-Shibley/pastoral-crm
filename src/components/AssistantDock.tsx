@@ -1,8 +1,10 @@
 import { Loader2, MessageCircle, Send, Sparkles, X } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useEscapeToClose } from '../hooks/useEscapeToClose'
+import { useFocusOnOpen } from '../hooks/useFocusOnOpen'
 import type { Contact } from '../types/contact'
 import { useContacts } from '../context/ContactsContext'
-import { chat, getOllamaHealth, listModels, type ChatMessage } from '../lib/ollama-api'
+import { chatStream, getOllamaHealth, listModels, type ChatMessage } from '../lib/ollama-api'
 import {
   formatAssistantTargetContacts,
   formatContactsForLlm,
@@ -29,6 +31,12 @@ export function AssistantDock() {
   )
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+
+  const closeBtnRef = useRef<HTMLButtonElement>(null)
+  const chatAbortRef = useRef<AbortController | null>(null)
+  const logRef = useRef<HTMLDivElement>(null)
+  useEscapeToClose(open, () => setOpen(false))
+  useFocusOnOpen(open, closeBtnRef)
 
   const selected = contacts.find((c) => c.id === selectedId) ?? null
 
@@ -68,6 +76,17 @@ export function AssistantDock() {
     void refreshModels()
   }, [open, refreshModels])
 
+  useEffect(() => {
+    if (!open) {
+      chatAbortRef.current?.abort()
+      chatAbortRef.current = null
+    }
+  }, [open])
+
+  useEffect(() => {
+    logRef.current?.scrollTo({ top: logRef.current.scrollHeight, behavior: 'smooth' })
+  }, [messages, loading])
+
   async function send() {
     const text = input.trim()
     if (!text || loading) return
@@ -106,16 +125,51 @@ export function AssistantDock() {
       { role: 'user', content: text },
     ]
 
+    chatAbortRef.current?.abort()
+    const controller = new AbortController()
+    chatAbortRef.current = controller
+
     setMessages((m) => [...m, { role: 'user', content: text }])
     setLoading(true)
+    let accumulated = ''
     try {
-      const reply = await chat(nextMessages, normalizeOllamaModelId(model))
-      setMessages((m) => [...m, { role: 'assistant', content: reply }])
+      await chatStream(nextMessages, normalizeOllamaModelId(model), {
+        signal: controller.signal,
+        onDelta: (delta) => {
+          accumulated += delta
+          setMessages((m) => {
+            const last = m[m.length - 1]
+            if (last?.role === 'assistant') {
+              return [...m.slice(0, -1), { role: 'assistant', content: accumulated }]
+            }
+            return [...m, { role: 'assistant', content: accumulated }]
+          })
+        },
+      })
+      setMessages((m) => {
+        const last = m[m.length - 1]
+        if (last?.role === 'user') {
+          return [...m, { role: 'assistant', content: '(No reply from model.)' }]
+        }
+        return m
+      })
     } catch (e) {
+      const aborted =
+        (e instanceof DOMException && e.name === 'AbortError') ||
+        (e instanceof Error && e.name === 'AbortError')
+      if (aborted) {
+        return
+      }
       setError(e instanceof Error ? e.message : 'Request failed')
-      setMessages((m) => m.slice(0, -1))
+      setMessages((m) => {
+        let n = m.length
+        if (n > 0 && m[n - 1]!.role === 'assistant') n -= 1
+        if (n > 0 && m[n - 1]!.role === 'user') n -= 1
+        return m.slice(0, n)
+      })
     } finally {
       setLoading(false)
+      if (chatAbortRef.current === controller) chatAbortRef.current = null
     }
   }
 
@@ -124,13 +178,20 @@ export function AssistantDock() {
       <button
         type="button"
         onClick={() => setOpen(true)}
+        aria-expanded={open}
+        aria-controls="assistant-dialog"
+        aria-label={
+          assistantTargetIds.length > 0
+            ? `Open pastoral assistant, ${assistantTargetIds.length} contact${assistantTargetIds.length === 1 ? '' : 's'} selected for emphasis`
+            : 'Open pastoral assistant'
+        }
         className={cn(
           'fixed bottom-6 left-6 z-[80] flex items-center gap-2 rounded-full px-5 py-3',
           'bg-linear-to-r from-[#2d5a4a] to-[#1a3d32] text-sm font-semibold text-white shadow-xl',
           'ring-2 ring-[#c9a227]/30 transition hover:brightness-110',
         )}
       >
-        <span className="relative inline-flex">
+        <span className="relative inline-flex" aria-hidden>
           <Sparkles className="size-4 text-[#c9a227]" strokeWidth={2} />
           {assistantTargetIds.length > 0 && (
             <span className="absolute -right-2 -top-2 flex min-w-5 justify-center rounded-full bg-[#c9a227] px-1 text-[10px] font-bold leading-5 text-[#0f1419]">
@@ -143,13 +204,16 @@ export function AssistantDock() {
 
       {open && (
         <>
-          <button
-            type="button"
-            aria-label="Close assistant"
+          <div
+            role="presentation"
             className="fixed inset-0 z-[70] bg-black/40 backdrop-blur-[1px]"
             onClick={() => setOpen(false)}
           />
           <div
+            id="assistant-dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="assistant-dialog-title"
             className={cn(
               'glass-strong fixed bottom-6 left-6 z-[80] flex max-h-[min(640px,calc(100vh-5rem))] w-[min(440px,calc(100vw-2rem))] flex-col rounded-2xl shadow-2xl',
               'border border-white/12',
@@ -157,12 +221,19 @@ export function AssistantDock() {
           >
             <header className="flex items-center justify-between gap-2 border-b border-white/10 px-4 py-3">
               <div className="flex items-center gap-2 min-w-0">
-                <MessageCircle className="size-5 shrink-0 text-[#c9a227]" strokeWidth={1.75} />
+                <MessageCircle
+                  className="size-5 shrink-0 text-[#c9a227]"
+                  strokeWidth={1.75}
+                  aria-hidden
+                />
                 <div className="min-w-0">
-                  <h2 className="font-display truncate text-base font-semibold text-white">
+                  <h2
+                    id="assistant-dialog-title"
+                    className="font-display truncate text-base font-semibold text-white"
+                  >
                     Pastoral assistant
                   </h2>
-                  <p className="line-clamp-2 text-xs text-white/45">
+                  <p className="line-clamp-2 text-xs text-fg-dim">
                     {contacts.length === 0
                       ? 'No CRM data — import a list first'
                       : [
@@ -178,18 +249,23 @@ export function AssistantDock() {
                 </div>
               </div>
               <button
+                ref={closeBtnRef}
                 type="button"
                 onClick={() => setOpen(false)}
-                className="rounded-lg p-2 text-white/45 hover:bg-white/10 hover:text-white"
-                aria-label="Close"
+                className="rounded-lg p-2 text-fg-dim hover:bg-white/10 hover:text-white"
+                aria-label="Close assistant"
               >
-                <X className="size-5" />
+                <X className="size-5" aria-hidden />
               </button>
             </header>
 
             <div className="flex flex-col gap-2 border-b border-white/10 px-4 py-2">
               <div className="flex flex-wrap items-center gap-2">
+                <label htmlFor="assistant-model" className="sr-only">
+                  Ollama language model
+                </label>
                 <select
+                  id="assistant-model"
                   value={modelOptions.includes(model) ? model : modelOptions[0]}
                   onChange={(e) => setModel(e.target.value)}
                   className="max-w-[min(220px,100%)] flex-1 rounded-lg border border-white/12 bg-black/40 px-2 py-1.5 text-xs text-white"
@@ -210,31 +286,50 @@ export function AssistantDock() {
                 >
                   Refresh models
                 </button>
+                <span className="sr-only" aria-live="polite" aria-atomic="true">
+                  {ollamaUp === false && 'Ollama offline.'}
+                  {ollamaUp === true && models.length > 0 && `${models.length} models available.`}
+                  {ollamaUp === true && models.length === 0 && 'No models installed.'}
+                </span>
                 {ollamaUp === false && (
-                  <span className="text-xs text-amber-200/90">Ollama offline</span>
+                  <span className="text-xs text-amber-200/90" aria-hidden>
+                    Ollama offline
+                  </span>
                 )}
                 {ollamaUp === true && models.length > 0 && (
-                  <span className="text-xs text-emerald-300/90">{models.length} model(s)</span>
+                  <span className="text-xs text-emerald-300/90" aria-hidden>
+                    {models.length} model(s)
+                  </span>
                 )}
                 {ollamaUp === true && models.length === 0 && (
-                  <span className="text-xs text-amber-100/90">
+                  <span className="text-xs text-amber-100/90" aria-hidden>
                     No models installed — run <code className="text-white/80">ollama pull llama3.2</code>
                   </span>
                 )}
               </div>
             </div>
 
-            <div className="scroll-thin flex-1 space-y-3 overflow-y-auto p-4">
+            <div
+              ref={logRef}
+              role="log"
+              aria-live="polite"
+              aria-relevant="additions text"
+              aria-busy={loading}
+              className="scroll-thin flex-1 space-y-3 overflow-y-auto p-4"
+            >
               {messages.length === 0 && (
-                <p className="text-sm leading-relaxed text-white/50">
-                  The full list is in context while this panel is open. Use checkboxes (or “Select all
-                  visible”) to tell the assistant who to emphasize. Click a row to open the detail
-                  drawer on the right — it stays above the list; the assistant button stays on the left.
+                <p className="text-sm leading-relaxed text-fg-muted">
+                  The full list is in context while this panel is open. Replies stream in as the model
+                  generates them. Very large imports mean a longer wait before the first words appear
+                  (the whole snapshot is sent each message). Use checkboxes (or “Select all visible”)
+                  to emphasize people; open the detail drawer for extra focus on one person.
                 </p>
               )}
               {messages.map((m, i) => (
                 <div
                   key={i}
+                  role="article"
+                  aria-label={m.role === 'user' ? 'You said' : 'Assistant said'}
                   className={cn(
                     'rounded-xl px-3 py-2 text-sm leading-relaxed',
                     m.role === 'user'
@@ -245,20 +340,33 @@ export function AssistantDock() {
                   {m.content}
                 </div>
               ))}
-              {loading && (
-                <div className="flex items-center gap-2 text-sm text-white/45">
-                  <Loader2 className="size-4 animate-spin" />
-                  Thinking…
+              {loading &&
+                messages[messages.length - 1]?.role !== 'assistant' && (
+                  <div className="flex items-center gap-2 text-sm text-fg-dim" aria-live="polite">
+                    <Loader2 className="size-4 animate-spin" aria-hidden />
+                    Thinking…
+                  </div>
+                )}
+              {loading && messages[messages.length - 1]?.role === 'assistant' && (
+                <div className="flex items-center gap-2 text-xs text-fg-subtle" aria-hidden>
+                  <span className="inline-block size-1.5 animate-pulse rounded-full bg-[#c9a227]/80" />
+                  Generating…
                 </div>
               )}
               {error && (
-                <p className="rounded-lg bg-red-500/15 px-3 py-2 text-sm text-red-200">{error}</p>
+                <p role="alert" className="rounded-lg bg-red-500/15 px-3 py-2 text-sm text-red-200">
+                  {error}
+                </p>
               )}
             </div>
 
             <footer className="border-t border-white/10 p-3">
+              <label htmlFor="assistant-message" className="sr-only">
+                Message to assistant
+              </label>
               <div className="flex gap-2">
                 <textarea
+                  id="assistant-message"
                   value={input}
                   onChange={(e) => setInput(e.target.value)}
                   onKeyDown={(e) => {
@@ -271,7 +379,7 @@ export function AssistantDock() {
                   placeholder="Message… (Enter to send, Shift+Enter for newline)"
                   className={cn(
                     'min-h-[52px] flex-1 resize-none rounded-xl border border-white/12 bg-black/35 px-3 py-2',
-                    'text-sm text-white placeholder:text-white/30',
+                    'text-sm text-white placeholder:text-fg-subtle',
                     'outline-none focus:border-[#c9a227]/45 focus:ring-2 focus:ring-[#c9a227]/20',
                   )}
                 />
@@ -283,9 +391,9 @@ export function AssistantDock() {
                     'self-end rounded-xl bg-[#c9a227] p-3 text-[#0f1419] transition',
                     'disabled:opacity-40 disabled:pointer-events-none hover:brightness-105',
                   )}
-                  aria-label="Send"
+                  aria-label="Send message"
                 >
-                  <Send className="size-5" />
+                  <Send className="size-5" aria-hidden />
                 </button>
               </div>
               <button
@@ -294,7 +402,7 @@ export function AssistantDock() {
                   setMessages([])
                   setError(null)
                 }}
-                className="mt-2 text-xs text-white/40 hover:text-white/65"
+                className="mt-2 text-xs text-fg-subtle hover:text-fg-muted"
               >
                 Clear conversation
               </button>

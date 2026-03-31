@@ -1,5 +1,6 @@
 import express from 'express'
 import path from 'node:path'
+import { Readable } from 'node:stream'
 import { fileURLToPath } from 'node:url'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
@@ -37,6 +38,34 @@ function parseModelNames(data: unknown): string[] {
 
 const app = express()
 app.use(express.json({ limit: '4mb' }))
+
+const DEFAULT_OLLAMA_CHAT_OPTIONS: Record<string, number> = {
+  /** Shorter answers finish faster; raise via request body `options` if needed. */
+  num_predict: 4096,
+}
+
+const ALLOWED_CHAT_OPTION_KEYS = new Set([
+  'num_predict',
+  'temperature',
+  'top_p',
+  'top_k',
+  'num_ctx',
+  'repeat_penalty',
+  'num_gpu',
+])
+
+function mergeChatOptions(body: unknown): Record<string, number> {
+  const out = { ...DEFAULT_OLLAMA_CHAT_OPTIONS }
+  if (!body || typeof body !== 'object') return out
+  const raw = (body as { options?: unknown }).options
+  if (!raw || typeof raw !== 'object') return out
+  for (const key of ALLOWED_CHAT_OPTION_KEYS) {
+    if (!(key in raw)) continue
+    const v = (raw as Record<string, unknown>)[key]
+    if (typeof v === 'number' && Number.isFinite(v)) out[key] = v
+  }
+  return out
+}
 
 async function ollamaFetch(pathname: string, init?: RequestInit) {
   const method = init?.method ?? 'GET'
@@ -77,6 +106,8 @@ app.post('/api/chat', async (req, res) => {
   const rawModel = (req.body?.model as string) || DEFAULT_MODEL
   const model = normalizeOllamaModelId(rawModel)
   const messages = req.body?.messages as { role: string; content: string }[] | undefined
+  const stream = Boolean(req.body?.stream)
+  const options = mergeChatOptions(req.body)
 
   if (!messages?.length) {
     res.status(400).json({ error: 'Missing messages array' })
@@ -84,12 +115,57 @@ app.post('/api/chat', async (req, res) => {
   }
 
   try {
+    if (stream) {
+      const r = await ollamaFetch('/api/chat', {
+        method: 'POST',
+        body: JSON.stringify({
+          model,
+          messages,
+          stream: true,
+          options,
+        }),
+      })
+
+      if (!r.ok) {
+        const text = await r.text()
+        let err = text
+        try {
+          err = JSON.parse(text).error ?? text
+        } catch {
+          /* keep text */
+        }
+        res.status(r.status === 404 ? 404 : 502).json({ error: err })
+        return
+      }
+
+      if (!r.body) {
+        res.status(502).json({ error: 'Empty response body from Ollama' })
+        return
+      }
+
+      res.setHeader('Content-Type', 'application/x-ndjson; charset=utf-8')
+      res.setHeader('Cache-Control', 'no-cache')
+      res.flushHeaders?.()
+
+      const nodeStream = Readable.fromWeb(r.body as import('stream/web').ReadableStream)
+      nodeStream.on('error', (err) => {
+        if (!res.headersSent) {
+          res.status(502).json({ error: err.message })
+          return
+        }
+        res.end()
+      })
+      nodeStream.pipe(res)
+      return
+    }
+
     const r = await ollamaFetch('/api/chat', {
       method: 'POST',
       body: JSON.stringify({
         model,
         messages,
         stream: false,
+        options,
       }),
     })
 

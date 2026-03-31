@@ -33,8 +33,7 @@ services:
       set -e;
       echo "Waiting for Ollama server to accept API (20s)...";
       sleep 20;
-      ollama pull llama3.2;
-      ollama pull qwen3:8b;
+      ollama pull phi3:3.8b;
       echo "Model pulls finished.";
     networks:
       - pastoral-net
@@ -47,7 +46,7 @@ services:
       - "8000:8000"
     environment:
       - OLLAMA_ORIGIN=http://ollama:11434
-      - OLLAMA_MODEL=llama3.2:latest
+      - OLLAMA_MODEL=phi3:3.8b:latest
     depends_on:
       - ollama
     networks:
